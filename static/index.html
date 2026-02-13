@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Interactive RS (Relative Strength) analysis dashboard for NSE stocks vs NIFTY 50">
+    <title>Stock RS Analysis | NSE Dashboard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script
+        src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <!-- Header -->
+    <header class="header">
+        <div class="header-left">
+            <div class="logo">
+                <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+                    <rect width="28" height="28" rx="6" fill="url(#logo-grad)" />
+                    <path d="M6 20L11 12L15 16L22 8" stroke="white" stroke-width="2.5" stroke-linecap="round"
+                        stroke-linejoin="round" />
+                    <defs>
+                        <linearGradient id="logo-grad" x1="0" y1="0" x2="28" y2="28">
+                            <stop stop-color="#6366f1" />
+                            <stop offset="1" stop-color="#a855f7" />
+                        </linearGradient>
+                    </defs>
+                </svg>
+                <h1>RS Analysis</h1>
+            </div>
+            <div class="stats-bar" id="statsBar">
+                <span class="stat-chip" id="statStocks">— stocks</span>
+                <span class="stat-chip" id="statRange">—</span>
+            </div>
+        </div>
+        <div class="header-right">
+            <button class="btn btn-secondary" id="btnUpdate" onclick="triggerUpdate()">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                    <path d="M2 8a6 6 0 0111.5-2.5M14 8a6 6 0 01-11.5 2.5" stroke="currentColor" stroke-width="1.5"
+                        stroke-linecap="round" />
+                    <path d="M14 2v4h-4M2 14v-4h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"
+                        stroke-linejoin="round" />
+                </svg>
+                Update Data
+            </button>
+            <button class="btn btn-primary" id="btnLoad" onclick="openLoadModal()">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                    <path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                </svg>
+                Load Data
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="main">
+        <!-- Sidebar - Screener -->
+        <aside class="sidebar" id="sidebar">
+            <div class="panel screener-panel">
+                <h2 class="panel-title">Screener</h2>
+                <div class="filter-group">
+                    <label class="filter-label">Signal Type</label>
+                    <div class="btn-group">
+                        <button class="btn btn-filter active" data-type="rs_high" onclick="setFilter(this)">RS
+                            High</button>
+                        <button class="btn btn-filter" data-type="price_high" onclick="setFilter(this)">Price
+                            High</button>
+                        <button class="btn btn-filter" data-type="rs_low" onclick="setFilter(this)">RS Low</button>
+                    </div>
+                </div>
+                <div class="filter-group">
+                    <label class="filter-label">Lookback (Days)</label>
+                    <div class="range-row">
+                        <input type="range" id="daysRange" min="1" max="30" value="5" oninput="updateDaysLabel(this)">
+                        <span class="range-value" id="daysLabel">5</span>
+                    </div>
+                </div>
+                <button class="btn btn-accent" onclick="runScreener()">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                        <circle cx="7" cy="7" r="5" stroke="currentColor" stroke-width="2" />
+                        <path d="M11 11l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                    </svg>
+                    Run Screener
+                </button>
+            </div>
+
+            <!-- Screener results -->
+            <div class="panel results-panel">
+                <div class="results-header">
+                    <h3 class="panel-subtitle" id="resultsTitle">Results</h3>
+                    <span class="badge" id="resultCount">0</span>
+                </div>
+                <div class="results-list" id="resultsList">
+                    <div class="empty-state">
+                        <svg width="40" height="40" viewBox="0 0 40 40" fill="none">
+                            <circle cx="20" cy="20" r="18" stroke="currentColor" stroke-width="1.5" opacity="0.3" />
+                            <path d="M14 20h12M20 14v12" stroke="currentColor" stroke-width="1.5" opacity="0.3"
+                                stroke-linecap="round" />
+                        </svg>
+                        <p>Run screener or select a stock</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Symbol search -->
+            <div class="panel search-panel">
+                <h3 class="panel-subtitle">Quick Search</h3>
+                <div class="search-box">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                        <circle cx="7" cy="7" r="5" stroke="currentColor" stroke-width="1.5" />
+                        <path d="M11 11l4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                    </svg>
+                    <input type="text" id="searchInput" placeholder="Search symbol..."
+                        oninput="searchSymbols(this.value)">
+                </div>
+                <div class="search-results" id="searchResults"></div>
+            </div>
+        </aside>
+
+        <!-- Content Area -->
+        <section class="content" id="contentArea">
+            <!-- Welcome state -->
+            <div class="welcome-state" id="welcomeState">
+                <div class="welcome-card">
+                    <svg width="64" height="64" viewBox="0 0 64 64" fill="none">
+                        <rect width="64" height="64" rx="16" fill="url(#welcome-grad)" opacity="0.15" />
+                        <path d="M16 44L26 28L34 36L48 20" stroke="url(#welcome-grad)" stroke-width="3"
+                            stroke-linecap="round" stroke-linejoin="round" />
+                        <circle cx="48" cy="20" r="3" fill="#a855f7" />
+                        <defs>
+                            <linearGradient id="welcome-grad" x1="16" y1="44" x2="48" y2="20">
+                                <stop stop-color="#6366f1" />
+                                <stop offset="1" stop-color="#a855f7" />
+                            </linearGradient>
+                        </defs>
+                    </svg>
+                    <h2>Stock RS Analysis Dashboard</h2>
+                    <p>Analyze Relative Strength of NSE stocks against NIFTY 50.<br>Load data to get started, then use
+                        the screener or search for a stock.</p>
+                    <button class="btn btn-primary btn-lg" onclick="openLoadModal()">Load Stock Data</button>
+                </div>
+            </div>
+
+            <!-- Stock detail view -->
+            <div class="stock-detail hidden" id="stockDetail">
+                <div class="detail-header">
+                    <div>
+                        <h2 class="stock-symbol" id="detailSymbol">—</h2>
+                        <p class="stock-name" id="detailName"></p>
+                    </div>
+                    <div class="detail-stats">
+                        <div class="detail-stat">
+                            <span class="detail-stat-label">Close</span>
+                            <span class="detail-stat-value" id="detailClose">—</span>
+                        </div>
+                        <div class="detail-stat">
+                            <span class="detail-stat-label">RS Line</span>
+                            <span class="detail-stat-value" id="detailRS">—</span>
+                        </div>
+                        <div class="detail-stat">
+                            <span class="detail-stat-label">RS Signal</span>
+                            <span class="detail-stat-value" id="detailSignal">—</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Chart Period Selector -->
+                <div class="chart-controls">
+                    <div class="btn-group">
+                        <button class="btn btn-filter" data-period="90" onclick="setChartPeriod(this)">3M</button>
+                        <button class="btn btn-filter" data-period="180" onclick="setChartPeriod(this)">6M</button>
+                        <button class="btn btn-filter active" data-period="365"
+                            onclick="setChartPeriod(this)">1Y</button>
+                        <button class="btn btn-filter" data-period="730" onclick="setChartPeriod(this)">2Y</button>
+                        <button class="btn btn-filter" data-period="0" onclick="setChartPeriod(this)">All</button>
+                    </div>
+                </div>
+
+                <!-- Charts -->
+                <div class="charts-grid">
+                    <div class="chart-card">
+                        <h3 class="chart-title">Price</h3>
+                        <div class="chart-container">
+                            <canvas id="priceChart"></canvas>
+                        </div>
+                    </div>
+                    <div class="chart-card">
+                        <h3 class="chart-title">RS Line <span class="chart-subtitle">vs NIFTY 50</span></h3>
+                        <div class="chart-container">
+                            <canvas id="rsChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Data Table -->
+                <div class="panel table-panel">
+                    <div class="table-header">
+                        <h3 class="panel-subtitle">Historical Data</h3>
+                        <span class="badge" id="tableRowCount">0 rows</span>
+                    </div>
+                    <div class="table-wrapper">
+                        <table class="data-table" id="dataTable">
+                            <thead>
+                                <tr>
+                                    <th>Date</th>
+                                    <th>Open</th>
+                                    <th>High</th>
+                                    <th>Low</th>
+                                    <th>Close</th>
+                                    <th>Volume</th>
+                                    <th>RS Line</th>
+                                    <th>RS High</th>
+                                    <th>Price High</th>
+                                    <th>RS Low</th>
+                                </tr>
+                            </thead>
+                            <tbody id="dataTableBody"></tbody>
+                        </table>
+                    </div>
+                    <div class="pagination" id="pagination"></div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Load Data Modal -->
+    <div class="modal-overlay hidden" id="loadModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h2>Load Stock Data</h2>
+                <button class="btn-close" onclick="closeLoadModal()">×</button>
+            </div>
+            <div class="modal-body">
+                <p class="modal-desc">Download NSE stock data and calculate RS metrics. This may take a while for all
+                    stocks.</p>
+                <div class="form-group">
+                    <label>Max Stocks (leave empty for all)</label>
+                    <input type="number" id="maxStocksInput" placeholder="e.g. 50" min="1" class="input">
+                </div>
+                <div class="form-group">
+                    <label>Or specific symbols (comma-separated)</label>
+                    <input type="text" id="specificSymbols" placeholder="e.g. RELIANCE.NS, TCS.NS" class="input">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeLoadModal()">Cancel</button>
+                <button class="btn btn-primary" onclick="startLoading()">Start Loading</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Loading Progress Bar -->
+    <div class="progress-bar hidden" id="progressBar">
+        <div class="progress-info">
+            <span id="progressText">Loading...</span>
+            <span id="progressPercent">0%</span>
+        </div>
+        <div class="progress-track">
+            <div class="progress-fill" id="progressFill"></div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+
+</html>

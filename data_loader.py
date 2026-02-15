@@ -112,7 +112,7 @@ def process_stock(symbol, base_data, name=None):
         rs_new_low = (rs_line < rolling_min_rs.shift(1)).astype(int)
 
         # Upsert stock record
-        db.upsert_stock(symbol, name)
+        db.upsert_stock(symbol, name, market='IN')
 
         # Prepare batch data
         rows = []
@@ -188,6 +188,16 @@ def load_all_stocks(symbols_list=None, max_stocks=None):
 
             if max_stocks:
                 tickers = tickers[:max_stocks]
+
+            # Skip stocks already in the database
+            existing = {s['symbol'] for s in db.get_all_symbols(market='IN')}
+            tickers = [t for t in tickers if (t[0] if isinstance(t, tuple) else t) not in existing]
+
+            if not tickers:
+                with loading_state['lock']:
+                    loading_state['is_loading'] = False
+                print("All stocks already downloaded. Use 'Update Data' to refresh.")
+                return
 
             with loading_state['lock']:
                 loading_state['total'] = len(tickers)

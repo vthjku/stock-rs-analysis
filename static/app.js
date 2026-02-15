@@ -11,6 +11,7 @@ const PAGE_SIZE = 50;
 let chartPeriodDays = 365;
 let priceChart = null;
 let rsChart = null;
+let volumeChart = null;
 let loadingPollInterval = null;
 
 // ===== Init =====
@@ -135,7 +136,7 @@ async function runScreener() {
                 </div>
                 <div style="text-align:right">
                     <div class="result-price">₹${Number(r.close).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
-                    <div style="font-size:0.7rem;color:var(--text-muted)">RS: ${r.rs_line}</div>
+                    <div style="font-size:0.7rem;color:var(--text-muted)">RS: ${r.rs_line} ${r.rs_high_count ? `<span style="color:var(--green);font-weight:600">⬆${r.rs_high_count}</span>` : ''}</div>
                 </div>
             </div>`
         ).join('');
@@ -233,6 +234,7 @@ function renderCharts() {
     // Destroy existing charts
     if (priceChart) priceChart.destroy();
     if (rsChart) rsChart.destroy();
+    if (volumeChart) volumeChart.destroy();
 
     const chartDefaults = {
         responsive: true,
@@ -361,6 +363,61 @@ function renderCharts() {
                                 return `RS Line: ${ctx.parsed.y?.toFixed(2)}`;
                             if (ctx.datasetIndex === 1) return 'RS New High';
                             return 'RS New Low';
+                        }
+                    }
+                }
+            }
+        }
+    });
+
+    // Volume chart
+    const volumes = data.map(d => d.volume);
+    const volumeColors = data.map((d, i) => {
+        if (i === 0) return 'rgba(99, 102, 241, 0.5)';
+        return d.close >= data[i - 1].close
+            ? 'rgba(34, 197, 94, 0.5)'
+            : 'rgba(239, 68, 68, 0.5)';
+    });
+    const volumeBorders = data.map((d, i) => {
+        if (i === 0) return '#6366f1';
+        return d.close >= data[i - 1].close ? '#22c55e' : '#ef4444';
+    });
+
+    volumeChart = new Chart(document.getElementById('volumeChart'), {
+        type: 'bar',
+        data: {
+            labels,
+            datasets: [{
+                label: 'Volume',
+                data: volumes,
+                backgroundColor: volumeColors,
+                borderColor: volumeBorders,
+                borderWidth: 1,
+                borderRadius: 1
+            }]
+        },
+        options: {
+            ...chartDefaults,
+            plugins: {
+                ...chartDefaults.plugins,
+                tooltip: {
+                    ...chartDefaults.plugins.tooltip,
+                    callbacks: {
+                        label: ctx => `Volume: ${Number(ctx.parsed.y).toLocaleString('en-IN')}`
+                    }
+                }
+            },
+            scales: {
+                ...chartDefaults.scales,
+                y: {
+                    ...chartDefaults.scales.y,
+                    ticks: {
+                        ...chartDefaults.scales.y.ticks,
+                        callback: val => {
+                            if (val >= 1e7) return (val / 1e7).toFixed(1) + 'Cr';
+                            if (val >= 1e5) return (val / 1e5).toFixed(1) + 'L';
+                            if (val >= 1e3) return (val / 1e3).toFixed(0) + 'K';
+                            return val;
                         }
                     }
                 }

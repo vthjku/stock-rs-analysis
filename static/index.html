@@ -33,6 +33,11 @@
                 </svg>
                 <h1>RS Analysis</h1>
             </div>
+            <nav class="nav-links">
+                <a href="/" class="nav-link active">🇮🇳 NSE</a>
+                <a href="/bse" class="nav-link">🏛️ BSE</a>
+                <a href="/us" class="nav-link">🇺🇸 US</a>
+            </nav>
             <div class="stats-bar" id="statsBar">
                 <span class="stat-chip" id="statStocks">— stocks</span>
                 <span class="stat-chip" id="statRange">—</span>
@@ -194,6 +199,14 @@
                         <div class="chart-container">
                             <canvas id="rsChart"></canvas>
                         </div>
+                    </div>
+                </div>
+
+                <!-- Volume Chart -->
+                <div class="chart-card volume-chart-card">
+                    <h3 class="chart-title">Volume</h3>
+                    <div class="chart-container chart-container-sm">
+                        <canvas id="volumeChart"></canvas>
                     </div>
                 </div>
 

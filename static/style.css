@@ -144,6 +144,52 @@ body {
     font-weight: 500;
 }
 
+/* Navigation Links */
+.nav-links {
+    display: flex;
+    gap: 4px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 2px;
+}
+
+.nav-link {
+    padding: 5px 14px;
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+    text-decoration: none;
+    border-radius: 4px;
+    transition: all var(--transition);
+}
+
+.nav-link:hover {
+    color: var(--text-primary);
+    background: var(--bg-card-hover);
+}
+
+.nav-link.active {
+    background: var(--accent-primary);
+    color: white;
+}
+
+.loading-pulse {
+    animation: pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes pulse {
+
+    0%,
+    100% {
+        opacity: 0.5;
+    }
+
+    50% {
+        opacity: 1;
+    }
+}
+
 /* ========================================
    Buttons
    ======================================== */
@@ -609,6 +655,14 @@ body {
 .chart-container {
     position: relative;
     height: 280px;
+}
+
+.chart-container-sm {
+    height: 180px;
+}
+
+.volume-chart-card {
+    margin-bottom: 20px;
 }
 
 /* ========================================

@@ -1,6 +1,7 @@
 """
 Database layer for Stock RS Analysis.
 Uses SQLite to store stock metadata and daily OHLCV + RS data.
+Supports multiple markets (IN for NSE, US for S&P 500).
 """
 
 import sqlite3
@@ -28,13 +29,14 @@ def get_db():
 
 
 def init_db():
-    """Create tables if they don't exist."""
+    """Create tables if they don't exist, and run migrations."""
     with get_db() as conn:
         conn.executescript("""
             CREATE TABLE IF NOT EXISTS stocks (
                 symbol TEXT PRIMARY KEY,
                 name TEXT,
-                last_updated TEXT
+                last_updated TEXT,
+                market TEXT DEFAULT 'IN'
             );
 
             CREATE TABLE IF NOT EXISTS stock_data (
@@ -59,14 +61,24 @@ def init_db():
             CREATE INDEX IF NOT EXISTS idx_stock_data_price_new_high ON stock_data(price_new_high);
         """)
 
+        # Migration: add market column if missing (for existing databases)
+        cols = [r['name'] for r in conn.execute("PRAGMA table_info(stocks)").fetchall()]
+        if 'market' not in cols:
+            conn.execute("ALTER TABLE stocks ADD COLUMN market TEXT DEFAULT 'IN'")
 
-def upsert_stock(symbol, name=None):
+        # Create index for market filtering
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_stocks_market ON stocks(market)")
+
+
+def upsert_stock(symbol, name=None, market='IN'):
     """Insert or update a stock record."""
     with get_db() as conn:
         conn.execute(
-            """INSERT INTO stocks (symbol, name) VALUES (?, ?)
-               ON CONFLICT(symbol) DO UPDATE SET name=COALESCE(excluded.name, stocks.name)""",
-            (symbol, name)
+            """INSERT INTO stocks (symbol, name, market) VALUES (?, ?, ?)
+               ON CONFLICT(symbol) DO UPDATE SET
+                   name=COALESCE(excluded.name, stocks.name),
+                   market=excluded.market""",
+            (symbol, name, market)
         )
 
 
@@ -104,12 +116,18 @@ def upsert_stock_data_batch(rows):
         )
 
 
-def get_all_symbols():
-    """Return all stock symbols and their last_updated time."""
+def get_all_symbols(market=None):
+    """Return all stock symbols, optionally filtered by market."""
     with get_db() as conn:
-        rows = conn.execute(
-            "SELECT symbol, name, last_updated FROM stocks ORDER BY symbol"
-        ).fetchall()
+        if market:
+            rows = conn.execute(
+                "SELECT symbol, name, last_updated FROM stocks WHERE market = ? ORDER BY symbol",
+                (market,)
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT symbol, name, last_updated FROM stocks ORDER BY symbol"
+            ).fetchall()
         return [dict(r) for r in rows]
 
 
@@ -132,11 +150,12 @@ def get_stock_data(symbol, start_date=None, end_date=None):
         return [dict(r) for r in rows]
 
 
-def get_screener_results(signal_type='rs_high', days=5):
+def get_screener_results(signal_type='rs_high', days=5, market=None):
     """
     Return stocks matching a screener filter.
     signal_type: 'rs_high', 'rs_low', 'price_high'
     days: number of recent trading days to look back
+    market: 'IN' or 'US' (optional filter)
     """
     column_map = {
         'rs_high': 'rs_new_high',
@@ -147,43 +166,79 @@ def get_screener_results(signal_type='rs_high', days=5):
     col = column_map.get(signal_type, 'rs_new_high')
 
     with get_db() as conn:
-        # Get the last N distinct dates
-        dates = conn.execute(
-            "SELECT DISTINCT date FROM stock_data ORDER BY date DESC LIMIT ?",
-            (days,)
-        ).fetchall()
+        # Get the last N distinct dates (optionally filtered by market)
+        if market:
+            dates = conn.execute(
+                """SELECT DISTINCT sd.date FROM stock_data sd
+                   JOIN stocks s ON sd.symbol = s.symbol
+                   WHERE s.market = ?
+                   ORDER BY sd.date DESC LIMIT ?""",
+                (market, days)
+            ).fetchall()
+        else:
+            dates = conn.execute(
+                "SELECT DISTINCT date FROM stock_data ORDER BY date DESC LIMIT ?",
+                (days,)
+            ).fetchall()
 
         if not dates:
             return []
 
         cutoff_date = dates[-1]['date']
 
+        market_clause = "AND s.market = ?" if market else ""
+        params = [cutoff_date]
+        if market:
+            params.append(market)
+
         rows = conn.execute(
             f"""SELECT sd.symbol, s.name, sd.date, sd.close, sd.rs_line,
-                       sd.rs_new_high, sd.price_new_high, sd.rs_new_low
+                       sd.rs_new_high, sd.price_new_high, sd.rs_new_low,
+                       COALESCE(counts.rs_high_count, 0) as rs_high_count
                 FROM stock_data sd
                 JOIN stocks s ON sd.symbol = s.symbol
-                WHERE sd.date >= ? AND sd.{col} = 1
+                LEFT JOIN (
+                    SELECT sd2.symbol, SUM(sd2.rs_new_high) as rs_high_count
+                    FROM stock_data sd2
+                    JOIN stocks s2 ON sd2.symbol = s2.symbol
+                    WHERE sd2.date >= ? {'AND s2.market = ?' if market else ''}
+                    GROUP BY sd2.symbol
+                ) counts ON sd.symbol = counts.symbol
+                WHERE sd.date >= ? {market_clause} AND sd.{col} = 1
                 ORDER BY sd.date DESC, sd.symbol""",
-            (cutoff_date,)
+            ([cutoff_date, market] if market else [cutoff_date]) + params
         ).fetchall()
 
         return [dict(r) for r in rows]
 
 
-def get_stock_count():
+def get_stock_count(market=None):
     """Return the number of stocks in the database."""
     with get_db() as conn:
-        row = conn.execute("SELECT COUNT(*) as cnt FROM stocks").fetchone()
+        if market:
+            row = conn.execute(
+                "SELECT COUNT(*) as cnt FROM stocks WHERE market = ?", (market,)
+            ).fetchone()
+        else:
+            row = conn.execute("SELECT COUNT(*) as cnt FROM stocks").fetchone()
         return row['cnt']
 
 
-def get_data_date_range():
+def get_data_date_range(market=None):
     """Return the min and max dates in the stock_data table."""
     with get_db() as conn:
-        row = conn.execute(
-            "SELECT MIN(date) as min_date, MAX(date) as max_date FROM stock_data"
-        ).fetchone()
+        if market:
+            row = conn.execute(
+                """SELECT MIN(sd.date) as min_date, MAX(sd.date) as max_date
+                   FROM stock_data sd
+                   JOIN stocks s ON sd.symbol = s.symbol
+                   WHERE s.market = ?""",
+                (market,)
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT MIN(date) as min_date, MAX(date) as max_date FROM stock_data"
+            ).fetchone()
         return dict(row) if row else {'min_date': None, 'max_date': None}
 
 
@@ -197,10 +252,20 @@ def get_last_date_for_symbol(symbol):
         return row['last_date'] if row else None
 
 
-def get_all_last_dates():
+def get_all_last_dates(market=None):
     """Return a dict of symbol -> last_date for all stocks."""
     with get_db() as conn:
-        rows = conn.execute(
-            "SELECT symbol, MAX(date) as last_date FROM stock_data GROUP BY symbol"
-        ).fetchall()
+        if market:
+            rows = conn.execute(
+                """SELECT sd.symbol, MAX(sd.date) as last_date
+                   FROM stock_data sd
+                   JOIN stocks s ON sd.symbol = s.symbol
+                   WHERE s.market = ?
+                   GROUP BY sd.symbol""",
+                (market,)
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT symbol, MAX(date) as last_date FROM stock_data GROUP BY symbol"
+            ).fetchall()
         return {r['symbol']: r['last_date'] for r in rows}

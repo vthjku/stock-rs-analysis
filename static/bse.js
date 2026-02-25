@@ -91,9 +91,14 @@ function highlightMatch(text, query) {
 let activeFilter = 'rs_high';
 
 function setFilter(btn) {
-    document.querySelectorAll('.screener-panel .btn-filter').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    activeFilter = btn.dataset.type;
+    if (btn.classList.contains('active')) {
+        btn.classList.remove('active');
+        activeFilter = null;
+    } else {
+        document.querySelectorAll('.screener-panel .btn-filter').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        activeFilter = btn.dataset.type;
+    }
 }
 
 function updateDaysLabel(input) {
@@ -102,6 +107,8 @@ function updateDaysLabel(input) {
 
 async function runScreener() {
     const days = document.getElementById('daysRange').value;
+    const volChange = document.getElementById('volChangeInput').value;
+    const priceChange = document.getElementById('priceChangeInput').value;
     const container = document.getElementById('resultsList');
     const countBadge = document.getElementById('resultCount');
     const title = document.getElementById('resultsTitle');
@@ -109,7 +116,11 @@ async function runScreener() {
     container.innerHTML = '<div class="empty-state loading-pulse"><p>Loading...</p></div>';
 
     try {
-        const results = await api(`${API}/screener?type=${activeFilter}&days=${days}`);
+        let url = `${API}/screener?days=${days}`;
+        if (activeFilter) url += `&type=${activeFilter}`;
+        if (volChange) url += `&vol_change=${volChange}`;
+        if (priceChange) url += `&price_change=${priceChange}`;
+        const results = await api(url);
 
         const symbolMap = new Map();
         results.forEach(r => {
@@ -127,18 +138,25 @@ async function runScreener() {
             return;
         }
 
-        container.innerHTML = unique.map(r =>
-            `<div class="result-item" onclick="loadStock('${r.symbol}')" data-symbol="${r.symbol}">
+        container.innerHTML = unique.map(r => {
+            const volPct = r.vol_change_pct != null ? r.vol_change_pct.toFixed(1) : null;
+            const pricePct = r.price_change_pct != null ? r.price_change_pct.toFixed(1) : null;
+            const changeInfo = [];
+            if (volPct !== null) changeInfo.push(`<span style="font-weight:700;color:${volPct >= 0 ? '#22c55e' : '#ef4444'}">Vol: ${volPct > 0 ? '+' : ''}${volPct}%</span>`);
+            if (pricePct !== null) changeInfo.push(`<span style="font-weight:700;color:${pricePct >= 0 ? '#3b82f6' : '#ef4444'}">Price: ${pricePct > 0 ? '+' : ''}${pricePct}%</span>`);
+            const changeStr = changeInfo.length ? changeInfo.join(' · ') : '';
+            return `<div class="result-item" onclick="loadStock('${r.symbol}')" data-symbol="${r.symbol}">
                 <div>
                     <div class="result-symbol">${r.symbol.replace('.BO', '')}</div>
                     <div class="result-date">${formatDate(r.date)}</div>
+                    ${changeStr ? `<div style="font-size:0.7rem;margin-top:2px">${changeStr}</div>` : ''}
                 </div>
                 <div style="text-align:right">
                     <div class="result-price">₹${Number(r.close).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
                     <div style="font-size:0.7rem;color:var(--text-muted)">RS: ${r.rs_line} ${r.rs_high_count ? `<span style="color:var(--green);font-weight:600">⬆${r.rs_high_count}</span>` : ''}</div>
                 </div>
-            </div>`
-        ).join('');
+            </div>`;
+        }).join('');
 
     } catch (e) {
         container.innerHTML = '<div class="empty-state"><p>Error loading results</p></div>';

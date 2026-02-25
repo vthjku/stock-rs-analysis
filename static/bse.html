@@ -53,6 +53,16 @@
                 </svg>
                 Update Data
             </button>
+            <button class="btn btn-secondary" onclick="openDeleteModal()" title="Delete Data">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                    <path
+                        d="M5.5 5.5A.5.5 0 016 6v6a.5.5 0 01-1 0V6a.5.5 0 01.5-.5zm2.5 0a.5.5 0 01.5.5v6a.5.5 0 01-1 0V6a.5.5 0 01.5-.5zm3 .5a.5.5 0 00-1 0v6a.5.5 0 001 0V6z"
+                        fill="currentColor" />
+                    <path fill-rule="evenodd"
+                        d="M14.5 3a1 1 0 01-1 1H13v9a2 2 0 01-2 2H5a2 2 0 01-2-2V4h-.5a1 1 0 01-1-1V2a1 1 0 011-1H6a1 1 0 011-1h2a1 1 0 011 1h3.5a1 1 0 011 1v1zM4.118 4L4 4.059V13a1 1 0 001 1h6a1 1 0 001-1V4.059L11.882 4H4.118zM2.5 3V2h11v1h-11z"
+                        clip-rule="evenodd" fill="currentColor" />
+                </svg>
+            </button>
             <button class="btn btn-primary" id="btnLoad" onclick="openLoadModal()"
                 style="background:linear-gradient(135deg, #f59e0b, #ef4444)">
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -85,6 +95,14 @@
                         <input type="range" id="daysRange" min="1" max="30" value="5" oninput="updateDaysLabel(this)">
                         <span class="range-value" id="daysLabel">5</span>
                     </div>
+                </div>
+                <div class="filter-group">
+                    <label class="filter-label">Min Volume Change (%)</label>
+                    <input type="number" id="volChangeInput" class="input" placeholder="e.g. 30" step="1">
+                </div>
+                <div class="filter-group">
+                    <label class="filter-label">Min Price Change (%)</label>
+                    <input type="number" id="priceChangeInput" class="input" placeholder="e.g. 2" step="0.1">
                 </div>
                 <button class="btn btn-accent" onclick="runScreener()" style="background:#f59e0b">
                     <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
@@ -285,6 +303,37 @@
         </div>
     </div>
 
+    <!-- Delete Data Modal -->
+    <div class="modal-overlay hidden" id="deleteModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>Delete Data</h3>
+                <button class="close-btn" onclick="closeDeleteModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p class="modal-desc">Remove stock data for a specific date.</p>
+                <div class="form-group">
+                    <label>Date</label>
+                    <input type="date" id="deleteDateInput" class="input">
+                </div>
+                <div class="form-group">
+                    <label>Market</label>
+                    <select id="deleteMarketInput" class="input">
+                        <option value="">All Markets</option>
+                        <option value="IN">NSE (India)</option>
+                        <option value="BSE">BSE (Bombay)</option>
+                        <option value="US">US (S&P 500)</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeDeleteModal()">Cancel</button>
+                <button class="btn btn-danger" onclick="deleteData()">Delete</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="shared.js"></script>
     <script src="bse.js"></script>
 </body>
 

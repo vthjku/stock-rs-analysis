@@ -7,8 +7,13 @@ against the S&P 500 index (^GSPC).
 import numpy as np
 import pandas as pd
 import yfinance as yf
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+
+IST = timezone(timedelta(hours=5, minutes=30))
 import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+MAX_WORKERS = 1
 
 import database as db
 
@@ -54,7 +59,7 @@ def tickers_nasdaq():
 
 def load_base_symbol():
     """Download S&P 500 index data."""
-    end_date = datetime.now().date()
+    end_date = datetime.now(IST).date()
     start_date = end_date - timedelta(days=DATA_DAYS)
     base_data = yf.download(BASE_SYMBOL, start=start_date, end=end_date, progress=False)
     return base_data
@@ -90,7 +95,7 @@ def process_stock(symbol, base_data, name=None):
     Calculates RS Line, RS New High, Price New High, RS New Low.
     Stores results in the database with market='US'.
     """
-    end_date = datetime.now().date()
+    end_date = datetime.now(IST).date()
     start_date = end_date - timedelta(days=DATA_DAYS)
 
     try:
@@ -132,7 +137,7 @@ def process_stock(symbol, base_data, name=None):
             ))
 
         db.upsert_stock_data_batch(rows)
-        db.update_stock_timestamp(symbol, datetime.now().isoformat())
+        db.update_stock_timestamp(symbol, datetime.now(IST).isoformat())
 
         return True, f"{symbol}: {len(rows)} rows loaded"
 
@@ -142,7 +147,7 @@ def process_stock(symbol, base_data, name=None):
 
 def process_stock_incremental(symbol, base_data, last_date_str):
     """Incrementally update a single US stock (only missing days)."""
-    end_date = datetime.now().date()
+    end_date = datetime.now(IST).date()
     last_date = datetime.strptime(last_date_str, '%Y-%m-%d').date()
     fetch_start = last_date + timedelta(days=1)
 
@@ -193,7 +198,7 @@ def process_stock_incremental(symbol, base_data, last_date_str):
 
         if rows:
             db.upsert_stock_data_batch(rows)
-            db.update_stock_timestamp(symbol, datetime.now().isoformat())
+            db.update_stock_timestamp(symbol, datetime.now(IST).isoformat())
 
         return True, f"{symbol}: {new_count} new rows added"
 
@@ -242,24 +247,23 @@ def load_all_stocks(symbols_list=None, max_stocks=None):
             print("Downloading S&P 500 base index data...")
             base_data = load_base_symbol()
 
-            for item in tickers:
+            def _process_item(item):
                 if isinstance(item, tuple):
                     symbol, name = item
                 else:
                     symbol, name = item, None
-
                 with us_loading_state['lock']:
                     us_loading_state['current_symbol'] = symbol
-
                 print(f"Processing US: {symbol}...")
                 success, msg = process_stock(symbol, base_data, name)
-
                 with us_loading_state['lock']:
                     us_loading_state['completed'] += 1
                     if not success:
                         us_loading_state['errors'].append(msg)
-
                 print(msg)
+
+            with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+                executor.map(_process_item, tickers)
 
         except Exception as e:
             with us_loading_state['lock']:
@@ -302,10 +306,9 @@ def update_all_stocks():
             print("Downloading S&P 500 base data for update...")
             base_data = load_base_symbol()
 
-            for symbol in symbols:
+            def _update_item(symbol):
                 with us_loading_state['lock']:
                     us_loading_state['current_symbol'] = symbol
-
                 last_date = last_dates[symbol]
                 if not last_date:
                     print(f"Full load for US: {symbol}...")
@@ -313,13 +316,14 @@ def update_all_stocks():
                 else:
                     print(f"Updating US: {symbol} from {last_date}...")
                     success, msg = process_stock_incremental(symbol, base_data, last_date)
-
                 with us_loading_state['lock']:
                     us_loading_state['completed'] += 1
                     if not success:
                         us_loading_state['errors'].append(msg)
-
                 print(msg)
+
+            with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+                executor.map(_update_item, symbols)
 
         except Exception as e:
             with us_loading_state['lock']:

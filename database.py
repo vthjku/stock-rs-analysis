@@ -150,12 +150,14 @@ def get_stock_data(symbol, start_date=None, end_date=None):
         return [dict(r) for r in rows]
 
 
-def get_screener_results(signal_type='rs_high', days=5, market=None):
+def get_screener_results(signal_type='rs_high', days=5, market=None, min_vol_change=None, min_price_change=None):
     """
     Return stocks matching a screener filter.
     signal_type: 'rs_high', 'rs_low', 'price_high'
     days: number of recent trading days to look back
-    market: 'IN' or 'US' (optional filter)
+    market: 'IN', 'US', or 'BSE' (optional filter)
+    min_vol_change: minimum required volume change % (optional)
+    min_price_change: minimum required price change % (optional)
     """
     column_map = {
         'rs_high': 'rs_new_high',
@@ -163,7 +165,7 @@ def get_screener_results(signal_type='rs_high', days=5, market=None):
         'price_high': 'price_new_high'
     }
 
-    col = column_map.get(signal_type, 'rs_new_high')
+    col = column_map.get(signal_type) if signal_type else None
 
     with get_db() as conn:
         # Get the last N distinct dates (optionally filtered by market)
@@ -186,30 +188,84 @@ def get_screener_results(signal_type='rs_high', days=5, market=None):
 
         cutoff_date = dates[-1]['date']
 
-        market_clause = "AND s.market = ?" if market else ""
+        market_clause = "AND s2.market = ?" if market else ""
+        market_clause_main = "AND s.market = ?" if market else ""
+        
         params = [cutoff_date]
         if market:
             params.append(market)
+            
+        params = params + [cutoff_date]
+        if market:
+            params.append(market)
 
-        rows = conn.execute(
-            f"""SELECT sd.symbol, s.name, sd.date, sd.close, sd.rs_line,
-                       sd.rs_new_high, sd.price_new_high, sd.rs_new_low,
-                       COALESCE(counts.rs_high_count, 0) as rs_high_count
-                FROM stock_data sd
-                JOIN stocks s ON sd.symbol = s.symbol
-                LEFT JOIN (
-                    SELECT sd2.symbol, SUM(sd2.rs_new_high) as rs_high_count
-                    FROM stock_data sd2
-                    JOIN stocks s2 ON sd2.symbol = s2.symbol
-                    WHERE sd2.date >= ? {'AND s2.market = ?' if market else ''}
-                    GROUP BY sd2.symbol
-                ) counts ON sd.symbol = counts.symbol
-                WHERE sd.date >= ? {market_clause} AND sd.{col} = 1
-                ORDER BY sd.date DESC, sd.symbol""",
-            ([cutoff_date, market] if market else [cutoff_date]) + params
-        ).fetchall()
-
-        return [dict(r) for r in rows]
+        # Step 1: Get raw results matching other criteria first
+        signal_clause = f"AND sd.{col} = 1" if col else ""
+        query = f"""
+            SELECT sd.symbol, s.name, sd.date, sd.close, sd.rs_line,
+                   sd.rs_new_high, sd.price_new_high, sd.rs_new_low,
+                   sd.volume,
+                   COALESCE(counts.rs_high_count, 0) as rs_high_count
+            FROM stock_data sd
+            JOIN stocks s ON sd.symbol = s.symbol
+            LEFT JOIN (
+                SELECT sd2.symbol, SUM(sd2.rs_new_high) as rs_high_count
+                FROM stock_data sd2
+                JOIN stocks s2 ON sd2.symbol = s2.symbol
+                WHERE sd2.date >= ? {market_clause}
+                GROUP BY sd2.symbol
+            ) counts ON sd.symbol = counts.symbol
+            WHERE sd.date >= ? {market_clause_main} {signal_clause}
+            ORDER BY sd.date DESC, sd.symbol
+        """
+        
+        raw_rows = conn.execute(query, params).fetchall()
+        
+        if not raw_rows:
+            return []
+            
+        results = []
+        for r in raw_rows:
+            row_dict = dict(r)
+            sym = row_dict['symbol']
+            curr_date = row_dict['date']
+            curr_close = row_dict['close']
+            curr_vol = row_dict['volume']
+            
+            # Default values
+            vol_change_pct = 0.0
+            price_change_pct = 0.0
+            
+            # Fetch previous day data for this specific symbol
+            # This is slightly slower due to N queries but guarantees no locking/hanging issues
+            # We can optimize this if needed, but it should be fast enough for screener results (usually < 100 stocks)
+            prev_row = conn.execute(
+                "SELECT close, volume FROM stock_data WHERE symbol = ? AND date < ? ORDER BY date DESC LIMIT 1", 
+                (sym, curr_date)
+            ).fetchone()
+            
+            if prev_row:
+                prev_close = prev_row['close']
+                prev_vol = prev_row['volume']
+                
+                if prev_vol and prev_vol > 0:
+                    vol_change_pct = ((curr_vol - prev_vol) * 100.0) / prev_vol
+                    
+                if prev_close and prev_close > 0:
+                    price_change_pct = ((curr_close - prev_close) * 100.0) / prev_close
+                    
+            row_dict['vol_change_pct'] = vol_change_pct
+            row_dict['price_change_pct'] = price_change_pct
+            
+            # Apply filters
+            if min_vol_change is not None and vol_change_pct < float(min_vol_change):
+                continue
+            if min_price_change is not None and price_change_pct < float(min_price_change):
+                continue
+                
+            results.append(row_dict)
+            
+        return results
 
 
 def get_stock_count(market=None):
@@ -269,3 +325,23 @@ def get_all_last_dates(market=None):
                 "SELECT symbol, MAX(date) as last_date FROM stock_data GROUP BY symbol"
             ).fetchall()
         return {r['symbol']: r['last_date'] for r in rows}
+
+
+def delete_stock_data_by_date(date_str, market=None):
+    """
+    Delete all stock data for a specific date.
+    If market is provided, only delete for stocks in that market.
+    """
+    with get_db() as conn:
+        if market:
+            query = """
+                DELETE FROM stock_data
+                WHERE date = ?
+                AND symbol IN (SELECT symbol FROM stocks WHERE market = ?)
+            """
+            cursor = conn.execute(query, (date_str, market))
+        else:
+            query = "DELETE FROM stock_data WHERE date = ?"
+            cursor = conn.execute(query, (date_str,))
+        
+        return cursor.rowcount

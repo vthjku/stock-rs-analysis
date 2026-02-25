@@ -7,11 +7,16 @@ against the NIFTY 50 index (^NSEI).
 import numpy as np
 import pandas as pd
 import yfinance as yf
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+
+IST = timezone(timedelta(hours=5, minutes=30))
 import os
 import requests
 import io
 import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+MAX_WORKERS = 1
 
 import database as db
 
@@ -53,14 +58,10 @@ def tickers_bse():
             # Columns: 'Name', 'BSE Code', 'NSE Code', 'ISIN Code', etc.
             df = df.dropna(subset=['BSE Code'])
             df['BSE Code'] = df['BSE Code'].astype(int).astype(str)
-            # Prefer readable NSE Code (e.g. ARMANFIN.BO) over numeric BSE Code (e.g. 531179.BO)
-            df['Symbol'] = df.apply(
-                lambda row: (str(row['NSE Code']).strip() + '.BO'
-                             if pd.notna(row.get('NSE Code')) and str(row['NSE Code']).strip()
-                             else str(row['BSE Code']).strip() + '.BO'),
-                axis=1
-            )
-            result = list(zip(df['Symbol'], df['Name'].fillna('')))
+            result = list(zip(
+                df['BSE Code'].apply(lambda x: x.strip() + '.BO'),
+                df['Name'].fillna('')
+            ))
             print(f"Loaded {len(result)} BSE tickers from local CSV")
             return result
     except Exception as e:
@@ -125,7 +126,7 @@ def _tickers_bse_fallback_static():
 
 def load_base_symbol():
     """Download NIFTY 50 base symbol data."""
-    end_date = datetime.now().date()
+    end_date = datetime.now(IST).date()
     start_date = end_date - timedelta(days=DATA_DAYS)
     base_data = yf.download(BASE_SYMBOL, start=start_date, end=end_date, progress=False)
     return base_data
@@ -160,7 +161,7 @@ def process_stock(symbol, base_data, name=None):
     Calculates RS Line, RS New High, Price New High, RS New Low.
     Stores results in the database with market='BSE'.
     """
-    end_date = datetime.now().date()
+    end_date = datetime.now(IST).date()
     start_date = end_date - timedelta(days=DATA_DAYS)
 
     try:
@@ -202,7 +203,7 @@ def process_stock(symbol, base_data, name=None):
             ))
 
         db.upsert_stock_data_batch(rows)
-        db.update_stock_timestamp(symbol, datetime.now().isoformat())
+        db.update_stock_timestamp(symbol, datetime.now(IST).isoformat())
 
         return True, f"{symbol}: {len(rows)} rows loaded"
 
@@ -212,7 +213,7 @@ def process_stock(symbol, base_data, name=None):
 
 def process_stock_incremental(symbol, base_data, last_date_str):
     """Incrementally update a single BSE stock (only missing days)."""
-    end_date = datetime.now().date()
+    end_date = datetime.now(IST).date()
     last_date = datetime.strptime(last_date_str, '%Y-%m-%d').date()
     fetch_start = last_date + timedelta(days=1)
 
@@ -263,7 +264,7 @@ def process_stock_incremental(symbol, base_data, last_date_str):
 
         if rows:
             db.upsert_stock_data_batch(rows)
-            db.update_stock_timestamp(symbol, datetime.now().isoformat())
+            db.update_stock_timestamp(symbol, datetime.now(IST).isoformat())
 
         return True, f"{symbol}: {new_count} new rows added"
 
@@ -312,24 +313,23 @@ def load_all_stocks(symbols_list=None, max_stocks=None):
             print("Downloading NIFTY 50 base data for BSE...")
             base_data = load_base_symbol()
 
-            for item in tickers:
+            def _process_item(item):
                 if isinstance(item, tuple):
                     symbol, name = item
                 else:
                     symbol, name = item, None
-
                 with bse_loading_state['lock']:
                     bse_loading_state['current_symbol'] = symbol
-
                 print(f"Processing BSE: {symbol}...")
                 success, msg = process_stock(symbol, base_data, name)
-
                 with bse_loading_state['lock']:
                     bse_loading_state['completed'] += 1
                     if not success:
                         bse_loading_state['errors'].append(msg)
-
                 print(msg)
+
+            with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+                executor.map(_process_item, tickers)
 
         except Exception as e:
             with bse_loading_state['lock']:
@@ -372,10 +372,9 @@ def update_all_stocks():
             print("Downloading NIFTY 50 base data for BSE update...")
             base_data = load_base_symbol()
 
-            for symbol in symbols:
+            def _update_item(symbol):
                 with bse_loading_state['lock']:
                     bse_loading_state['current_symbol'] = symbol
-
                 last_date = last_dates[symbol]
                 if not last_date:
                     print(f"Full load for BSE: {symbol}...")
@@ -383,13 +382,14 @@ def update_all_stocks():
                 else:
                     print(f"Updating BSE: {symbol} from {last_date}...")
                     success, msg = process_stock_incremental(symbol, base_data, last_date)
-
                 with bse_loading_state['lock']:
                     bse_loading_state['completed'] += 1
                     if not success:
                         bse_loading_state['errors'].append(msg)
-
                 print(msg)
+
+            with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+                executor.map(_update_item, symbols)
 
         except Exception as e:
             with bse_loading_state['lock']:

@@ -51,9 +51,11 @@ def api_stock(symbol):
 
 @app.route('/api/screener')
 def api_screener():
-    signal_type = request.args.get('type', 'rs_high')
+    signal_type = request.args.get('type', None)
     days = request.args.get('days', 5, type=int)
-    results = db.get_screener_results(signal_type, days, market='IN')
+    vol_change = request.args.get('vol_change', None, type=float)
+    price_change = request.args.get('price_change', None, type=float)
+    results = db.get_screener_results(signal_type, days, market='IN', min_vol_change=vol_change, min_price_change=price_change)
     return jsonify(results)
 
 
@@ -100,9 +102,11 @@ def api_us_symbols():
 
 @app.route('/api/us/screener')
 def api_us_screener():
-    signal_type = request.args.get('type', 'rs_high')
+    signal_type = request.args.get('type', None)
     days = request.args.get('days', 5, type=int)
-    results = db.get_screener_results(signal_type, days, market='US')
+    vol_change = request.args.get('vol_change', None, type=float)
+    price_change = request.args.get('price_change', None, type=float)
+    results = db.get_screener_results(signal_type, days, market='US', min_vol_change=vol_change, min_price_change=price_change)
     return jsonify(results)
 
 
@@ -149,9 +153,11 @@ def api_bse_symbols():
 
 @app.route('/api/bse/screener')
 def api_bse_screener():
-    signal_type = request.args.get('type', 'rs_high')
+    signal_type = request.args.get('type', None)
     days = request.args.get('days', 5, type=int)
-    results = db.get_screener_results(signal_type, days, market='BSE')
+    vol_change = request.args.get('vol_change', None, type=float)
+    price_change = request.args.get('price_change', None, type=float)
+    results = db.get_screener_results(signal_type, days, market='BSE', min_vol_change=vol_change, min_price_change=price_change)
     return jsonify(results)
 
 
@@ -185,6 +191,25 @@ def api_bse_loading_status():
 def api_bse_update():
     success, msg = data_loader_bse.update_all_stocks()
     return jsonify({'success': success, 'message': msg})
+
+
+# ===== Data Management API =====
+
+@app.route('/api/delete/date', methods=['POST'])
+def api_delete_date():
+    """Delete stock data for a specific date (and optional market)."""
+    body = request.get_json(silent=True) or {}
+    date_str = body.get('date')
+    market = body.get('market')
+    
+    if not date_str:
+        return jsonify({'success': False, 'message': 'Date is required'}), 400
+        
+    try:
+        count = db.delete_stock_data_by_date(date_str, market)
+        return jsonify({'success': True, 'message': f"Deleted {count} records for {date_str}"})
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)}), 500
 
 
 if __name__ == '__main__':

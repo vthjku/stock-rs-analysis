@@ -62,4 +62,136 @@ window.addEventListener('click', (e) => {
     if (e.target === modal) {
         closeDeleteModal();
     }
+    const graphModal = document.getElementById('graphModal');
+    if (e.target === graphModal) {
+        closeGraphModal();
+    }
 });
+
+// ===== Signal Counts Graph =====
+let signalCountsChart = null;
+let graphPeriodDays = 90;
+
+function getSignalCountsApiBase() {
+    const path = window.location.pathname;
+    if (path.startsWith('/us')) return '/api/us';
+    if (path.startsWith('/bse')) return '/api/bse';
+    return '/api';
+}
+
+function openGraphModal() {
+    document.getElementById('graphModal').classList.remove('hidden');
+    loadSignalCountsChart();
+}
+
+function closeGraphModal() {
+    document.getElementById('graphModal').classList.add('hidden');
+}
+
+function setGraphPeriod(btn) {
+    document.querySelectorAll('#graphModal .btn-filter').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    graphPeriodDays = parseInt(btn.dataset.gdays);
+    loadSignalCountsChart();
+}
+
+async function loadSignalCountsChart() {
+    const base = getSignalCountsApiBase();
+    try {
+        const response = await fetch(`${base}/signal-counts?days=${graphPeriodDays}`);
+        const data = await response.json();
+
+        const labels = data.map(d => d.date);
+        const rsHighData = data.map(d => d.rs_high_count || 0);
+        const rsLowData = data.map(d => d.rs_low_count || 0);
+        const priceHighData = data.map(d => d.price_high_count || 0);
+
+        const ctx = document.getElementById('signalCountsChart').getContext('2d');
+
+        if (signalCountsChart) {
+            signalCountsChart.destroy();
+        }
+
+        signalCountsChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [
+                    {
+                        label: 'RS High',
+                        data: rsHighData,
+                        borderColor: '#22c55e',
+                        backgroundColor: 'rgba(34, 197, 94, 0.1)',
+                        borderWidth: 2,
+                        pointRadius: 0,
+                        pointHoverRadius: 4,
+                        tension: 0.3,
+                        fill: true
+                    },
+                    {
+                        label: 'RS Low',
+                        data: rsLowData,
+                        borderColor: '#ef4444',
+                        backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                        borderWidth: 2,
+                        pointRadius: 0,
+                        pointHoverRadius: 4,
+                        tension: 0.3,
+                        fill: true
+                    },
+                    {
+                        label: 'Price High',
+                        data: priceHighData,
+                        borderColor: '#3b82f6',
+                        backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                        borderWidth: 2,
+                        pointRadius: 0,
+                        pointHoverRadius: 4,
+                        tension: 0.3,
+                        fill: true
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: {
+                    mode: 'index',
+                    intersect: false
+                },
+                plugins: {
+                    legend: {
+                        labels: {
+                            color: '#a0a0b8',
+                            font: { family: 'Inter', size: 12 },
+                            usePointStyle: true,
+                            pointStyle: 'circle'
+                        }
+                    },
+                    tooltip: {
+                        backgroundColor: '#1e1e2e',
+                        titleColor: '#e0e0f0',
+                        bodyColor: '#a0a0b8',
+                        borderColor: '#2a2a3e',
+                        borderWidth: 1
+                    }
+                },
+                scales: {
+                    x: {
+                        type: 'time',
+                        time: { unit: graphPeriodDays <= 30 ? 'day' : graphPeriodDays <= 90 ? 'week' : 'month' },
+                        ticks: { color: '#666', font: { size: 10 } },
+                        grid: { color: 'rgba(255,255,255,0.04)' }
+                    },
+                    y: {
+                        beginAtZero: true,
+                        ticks: { color: '#666', font: { size: 10 } },
+                        grid: { color: 'rgba(255,255,255,0.04)' }
+                    }
+                }
+            }
+        });
+    } catch (e) {
+        console.error('Failed to load signal counts:', e);
+    }
+}

@@ -55,7 +55,8 @@ def api_screener():
     days = request.args.get('days', 5, type=int)
     vol_change = request.args.get('vol_change', None, type=float)
     price_change = request.args.get('price_change', None, type=float)
-    results = db.get_screener_results(signal_type, days, market='IN', min_vol_change=vol_change, min_price_change=price_change)
+    interval = request.args.get('interval', None, type=int)
+    results = db.get_screener_results(signal_type, days, market='IN', min_vol_change=vol_change, min_price_change=price_change, min_interval=interval)
     return jsonify(results)
 
 
@@ -64,6 +65,13 @@ def api_stats():
     count = db.get_stock_count(market='IN')
     date_range = db.get_data_date_range(market='IN')
     return jsonify({'stock_count': count, 'date_range': date_range})
+
+
+@app.route('/api/signal-counts')
+def api_signal_counts():
+    days = request.args.get('days', 90, type=int)
+    results = db.get_signal_counts(market='IN', days=days)
+    return jsonify(results)
 
 
 @app.route('/api/load', methods=['POST'])
@@ -106,7 +114,8 @@ def api_us_screener():
     days = request.args.get('days', 5, type=int)
     vol_change = request.args.get('vol_change', None, type=float)
     price_change = request.args.get('price_change', None, type=float)
-    results = db.get_screener_results(signal_type, days, market='US', min_vol_change=vol_change, min_price_change=price_change)
+    interval = request.args.get('interval', None, type=int)
+    results = db.get_screener_results(signal_type, days, market='US', min_vol_change=vol_change, min_price_change=price_change, min_interval=interval)
     return jsonify(results)
 
 
@@ -115,6 +124,13 @@ def api_us_stats():
     count = db.get_stock_count(market='US')
     date_range = db.get_data_date_range(market='US')
     return jsonify({'stock_count': count, 'date_range': date_range})
+
+
+@app.route('/api/us/signal-counts')
+def api_us_signal_counts():
+    days = request.args.get('days', 90, type=int)
+    results = db.get_signal_counts(market='US', days=days)
+    return jsonify(results)
 
 
 @app.route('/api/us/load', methods=['POST'])
@@ -157,7 +173,8 @@ def api_bse_screener():
     days = request.args.get('days', 5, type=int)
     vol_change = request.args.get('vol_change', None, type=float)
     price_change = request.args.get('price_change', None, type=float)
-    results = db.get_screener_results(signal_type, days, market='BSE', min_vol_change=vol_change, min_price_change=price_change)
+    interval = request.args.get('interval', None, type=int)
+    results = db.get_screener_results(signal_type, days, market='BSE', min_vol_change=vol_change, min_price_change=price_change, min_interval=interval)
     return jsonify(results)
 
 
@@ -166,6 +183,13 @@ def api_bse_stats():
     count = db.get_stock_count(market='BSE')
     date_range = db.get_data_date_range(market='BSE')
     return jsonify({'stock_count': count, 'date_range': date_range})
+
+
+@app.route('/api/bse/signal-counts')
+def api_bse_signal_counts():
+    days = request.args.get('days', 90, type=int)
+    results = db.get_signal_counts(market='BSE', days=days)
+    return jsonify(results)
 
 
 @app.route('/api/bse/load', methods=['POST'])

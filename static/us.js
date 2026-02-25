@@ -109,6 +109,7 @@ async function runScreener() {
     const days = document.getElementById('daysRange').value;
     const volChange = document.getElementById('volChangeInput').value;
     const priceChange = document.getElementById('priceChangeInput').value;
+    const interval = document.getElementById('intervalInput').value;
     const container = document.getElementById('resultsList');
     const countBadge = document.getElementById('resultCount');
     const title = document.getElementById('resultsTitle');
@@ -120,6 +121,7 @@ async function runScreener() {
         if (activeFilter) url += `&type=${activeFilter}`;
         if (volChange) url += `&vol_change=${volChange}`;
         if (priceChange) url += `&price_change=${priceChange}`;
+        if (interval) url += `&interval=${interval}`;
         const results = await api(url);
 
         const symbolMap = new Map();

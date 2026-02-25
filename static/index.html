@@ -63,6 +63,13 @@
                         clip-rule="evenodd" fill="currentColor" />
                 </svg>
             </button>
+            <button class="btn btn-secondary" onclick="openGraphModal()" title="Signal Graph">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                    <path d="M2 14V2M2 14h12M4 10l3-4 3 2 4-6" stroke="currentColor" stroke-width="1.5"
+                        stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                Graph
+            </button>
             <button class="btn btn-primary" id="btnLoad" onclick="openLoadModal()">
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
                     <path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
@@ -102,6 +109,10 @@
                 <div class="filter-group">
                     <label class="filter-label">Min Price Change (%)</label>
                     <input type="number" id="priceChangeInput" class="input" placeholder="e.g. 2" step="0.1">
+                </div>
+                <div class="filter-group">
+                    <label class="filter-label">After X Days (Interval)</label>
+                    <input type="number" id="intervalInput" class="input" placeholder="e.g. 30" step="1" min="1">
                 </div>
                 <button class="btn btn-accent" onclick="runScreener()">
                     <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
@@ -322,6 +333,30 @@
             <div class="modal-footer">
                 <button class="btn btn-secondary" onclick="closeDeleteModal()">Cancel</button>
                 <button class="btn btn-danger" onclick="deleteData()">Delete</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Signal Counts Graph Modal -->
+    <div class="modal-overlay hidden" id="graphModal">
+        <div class="modal" style="max-width:800px;width:90%">
+            <div class="modal-header">
+                <h3>Signal Counts Over Time</h3>
+                <button class="close-btn" onclick="closeGraphModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="filter-group" style="margin-bottom:12px">
+                    <label class="filter-label">Period</label>
+                    <div class="btn-group">
+                        <button class="btn btn-filter" data-gdays="30" onclick="setGraphPeriod(this)">1M</button>
+                        <button class="btn btn-filter active" data-gdays="90" onclick="setGraphPeriod(this)">3M</button>
+                        <button class="btn btn-filter" data-gdays="180" onclick="setGraphPeriod(this)">6M</button>
+                        <button class="btn btn-filter" data-gdays="365" onclick="setGraphPeriod(this)">1Y</button>
+                    </div>
+                </div>
+                <div style="position:relative;height:400px">
+                    <canvas id="signalCountsChart"></canvas>
+                </div>
             </div>
         </div>
     </div>

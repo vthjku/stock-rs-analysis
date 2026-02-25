@@ -150,7 +150,7 @@ def get_stock_data(symbol, start_date=None, end_date=None):
         return [dict(r) for r in rows]
 
 
-def get_screener_results(signal_type='rs_high', days=5, market=None, min_vol_change=None, min_price_change=None):
+def get_screener_results(signal_type='rs_high', days=5, market=None, min_vol_change=None, min_price_change=None, min_interval=None):
     """
     Return stocks matching a screener filter.
     signal_type: 'rs_high', 'rs_low', 'price_high'
@@ -158,6 +158,7 @@ def get_screener_results(signal_type='rs_high', days=5, market=None, min_vol_cha
     market: 'IN', 'US', or 'BSE' (optional filter)
     min_vol_change: minimum required volume change % (optional)
     min_price_change: minimum required price change % (optional)
+    min_interval: minimum days since last occurrence of the same signal (optional)
     """
     column_map = {
         'rs_high': 'rs_new_high',
@@ -262,10 +263,56 @@ def get_screener_results(signal_type='rs_high', days=5, market=None, min_vol_cha
                 continue
             if min_price_change is not None and price_change_pct < float(min_price_change):
                 continue
+            
+            # Interval filter: check days since previous same signal
+            if min_interval is not None and col:
+                prev_signal = conn.execute(
+                    f"SELECT MAX(date) as prev_date FROM stock_data WHERE symbol = ? AND date < ? AND {col} = 1",
+                    (sym, curr_date)
+                ).fetchone()
+                if prev_signal and prev_signal['prev_date']:
+                    from datetime import datetime
+                    curr_dt = datetime.strptime(curr_date, '%Y-%m-%d')
+                    prev_dt = datetime.strptime(prev_signal['prev_date'], '%Y-%m-%d')
+                    gap_days = (curr_dt - prev_dt).days
+                    row_dict['days_since_last'] = gap_days
+                    if gap_days < int(min_interval):
+                        continue
+                else:
+                    # No previous signal found — this is the first ever, include it
+                    row_dict['days_since_last'] = None
                 
             results.append(row_dict)
             
         return results
+
+
+def get_signal_counts(market=None, days=90):
+    """Return daily counts of RS High, RS Low, and Price High signals."""
+    with get_db() as conn:
+        market_join = "JOIN stocks s ON sd.symbol = s.symbol" if market else ""
+        market_clause = "AND s.market = ?" if market else ""
+        
+        params = [days]
+        if market:
+            params.append(market)
+        
+        query = f"""
+            SELECT sd.date,
+                   SUM(sd.rs_new_high) as rs_high_count,
+                   SUM(sd.rs_new_low) as rs_low_count,
+                   SUM(sd.price_new_high) as price_high_count
+            FROM stock_data sd
+            {market_join}
+            WHERE sd.date >= (
+                SELECT DISTINCT date FROM stock_data ORDER BY date DESC LIMIT 1 OFFSET ?
+            ) {market_clause}
+            GROUP BY sd.date
+            ORDER BY sd.date
+        """
+        
+        rows = conn.execute(query, params).fetchall()
+        return [dict(r) for r in rows]
 
 
 def get_stock_count(market=None):

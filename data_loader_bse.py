@@ -213,7 +213,11 @@ def process_stock(symbol, base_data, name=None):
 
 def process_stock_incremental(symbol, base_data, last_date_str):
     """Incrementally update a single BSE stock (only missing days)."""
-    end_date = datetime.now(IST).date()
+    now_ist = datetime.now(IST)
+    end_date = now_ist.date()
+    # After 3:30 PM IST (market close), include today's data
+    if now_ist.hour > 15 or (now_ist.hour == 15 and now_ist.minute >= 30):
+        end_date = end_date + timedelta(days=1)
     last_date = datetime.strptime(last_date_str, '%Y-%m-%d').date()
     fetch_start = last_date + timedelta(days=1)
 

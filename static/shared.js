@@ -195,3 +195,44 @@ async function loadSignalCountsChart() {
         console.error('Failed to load signal counts:', e);
     }
 }
+
+// ===== Export Symbols =====
+function exportSymbols() {
+    const symbols = window._screenerSymbols;
+    if (!symbols || symbols.length === 0) {
+        alert('No symbols to export');
+        return;
+    }
+
+    const text = symbols.join('\n');
+
+    // Copy to clipboard
+    navigator.clipboard.writeText(text).then(() => {
+        // Also trigger CSV download
+        const blob = new Blob([text], { type: 'text/csv' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `screener_symbols_${new Date().toISOString().slice(0, 10)}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+
+        // Visual feedback
+        const btn = document.querySelector('[onclick="exportSymbols()"]');
+        if (btn) {
+            const orig = btn.innerHTML;
+            btn.innerHTML = '✅ Copied & Downloaded!';
+            btn.style.color = '#22c55e';
+            setTimeout(() => { btn.innerHTML = orig; btn.style.color = ''; }, 2000);
+        }
+    }).catch(() => {
+        // Fallback: just download
+        const blob = new Blob([text], { type: 'text/csv' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `screener_symbols_${new Date().toISOString().slice(0, 10)}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+    });
+}

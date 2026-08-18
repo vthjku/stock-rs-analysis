@@ -249,7 +249,12 @@ def process_stock_incremental(symbol, base_data, last_date_str):
     Only fetches data from last_date onwards, but still uses full history
     for RS rolling calculations.
     """
-    end_date = datetime.now(IST).date()
+    now_ist = datetime.now(IST)
+    end_date = now_ist.date()
+    # After 3:30 PM IST (market close), include today's data
+    # yfinance 'end' is exclusive, so we add 1 day to include today
+    if now_ist.hour > 15 or (now_ist.hour == 15 and now_ist.minute >= 30):
+        end_date = end_date + timedelta(days=1)
 
     # Parse last_date and fetch from the day after
     from datetime import date as date_type

@@ -161,6 +161,9 @@ async function runScreener() {
             </div>`;
         }).join('');
 
+        // Store symbols for export
+        window._screenerSymbols = unique.map(r => r.symbol.replace('.NS', ''));
+
     } catch (e) {
         container.innerHTML = '<div class="empty-state"><p>Error loading results</p></div>';
         console.error(e);

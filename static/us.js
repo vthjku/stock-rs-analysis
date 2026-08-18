@@ -160,6 +160,8 @@ async function runScreener() {
             </div>`;
         }).join('');
 
+        window._screenerSymbols = unique.map(r => r.symbol);
+
     } catch (e) {
         container.innerHTML = '<div class="empty-state"><p>Error loading results</p></div>';
         console.error(e);
